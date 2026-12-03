@@ -64,41 +64,36 @@ class AccountingExport
         if ($period !== null) {
             $filters[] = ['property' => 'helperperiod', 'operator' => '=', 'value' => $period];
         }
-        $rows = $this->read(self::INVOICES, $filters, self::PAGE_SIZE + 1, $start, 'row_id');
-        $more = count($rows) > self::PAGE_SIZE;
-        $rows = array_slice($rows, 0, self::PAGE_SIZE);
-        if (!$rows) {
-            return ['rows' => [], 'more' => false];
+        $read = RestApiGet::read($this->db, [
+            'tablename' => self::INVOICES,
+            'filter' => $filters,
+            'nodata' => 1,
+        ]);
+        if (($read['success'] ?? false) !== true || !isset($read['query'])) {
+            throw new RuntimeException('Der Buchhaltungsdatensatz konnte nicht gelesen werden.');
         }
-        $ids = [];
-        foreach ($rows as $row) {
-            if ($row['01'] !== 'RAE40' || !preg_match('/\A[0-9]{15}\z/', (string)$row['row_id'])) {
-                throw new RuntimeException('Unerwarteter Positionsschlüssel im Buchhaltungsdatensatz.');
-            }
-            $ids[] = (int)substr((string)$row['row_id'], -9);
-        }
-        $positions = $this->db->direct(
-            'SELECT id, beleg, pos, CAST(export_datei AS CHAR) export_datei
-             FROM blg_pos_rechnung WHERE id IN (' . implode(',', $ids) . ')',
-            [],
-            'id'
+
+        // Apply the export-status filter before paging through the authorized DS rows.
+        $rows = $this->db->direct(
+            'SELECT CAST(p.id AS CHAR) id, CAST(p.beleg AS CHAR) beleg, p.pos,
+                    r.helperperiod periode, r.`02` konto
+             FROM (' . $read['query'] . ') r
+             JOIN blg_pos_rechnung p ON p.id = CAST(RIGHT(r.row_id, 9) AS UNSIGNED)
+                 AND p.id BETWEEN 0 AND 999999999 AND p.beleg BETWEEN 0 AND 999999
+                 AND r.row_id = CONCAT(RPAD(p.beleg, 6, \'0\'), LPAD(p.id, 9, \'0\'))
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM blg_pos_rechnung assigned
+                 WHERE assigned.beleg = p.beleg AND assigned.export_datei IS NOT NULL
+             )
+             ORDER BY r.row_id LIMIT ' . (self::PAGE_SIZE + 1) . ' OFFSET ' . max(0, $start)
         );
-        $result = [];
-        foreach ($rows as $index => $row) {
-            $position = $positions[$ids[$index]] ?? null;
-            if (!$position || self::positionKey($position) !== (string)$row['row_id']) {
-                throw new RuntimeException('Eine Buchhaltungszeile lässt sich keiner Rechnungsposition zuordnen.');
-            }
-            $result[] = [
-                'id' => (string)$position['id'],
-                'beleg' => (string)$position['beleg'],
-                'pos' => $position['pos'],
-                'periode' => $row['helperperiod'],
-                'konto' => $row['02'],
-                'export_datei' => $position['export_datei'],
-            ];
+        if (!is_array($rows)) {
+            throw new RuntimeException('Die offenen Rechnungspositionen konnten nicht gelesen werden.');
         }
-        return ['rows' => $result, 'more' => $more];
+        return [
+            'rows' => array_slice($rows, 0, self::PAGE_SIZE),
+            'more' => count($rows) > self::PAGE_SIZE,
+        ];
     }
 
     public function invoices(string $user, array $ids, ?string $period): int
@@ -224,15 +219,14 @@ class AccountingExport
         return str_pad($invoice, 6, '0') . str_pad($id, 9, '0', STR_PAD_LEFT);
     }
 
-    private function read(string $dataset, array $filter, int $limit, int $start = 0, ?string $sort = null): array
+    private function read(string $dataset, array $filter, int $limit): array
     {
         $result = RestApiGet::read($this->db, [
             'tablename' => $dataset,
             'filter' => $filter,
-            'start' => $start,
+            'start' => 0,
             'limit' => $limit,
             'count' => 0,
-            'sort' => $sort === null ? [] : [['property' => $sort, 'direction' => 'ASC']],
         ]);
         if (($result['success'] ?? false) !== true || !is_array($result['data'] ?? null)) {
             throw new RuntimeException('Der Buchhaltungsdatensatz konnte nicht gelesen werden.');

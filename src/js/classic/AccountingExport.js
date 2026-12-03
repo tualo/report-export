@@ -9,22 +9,14 @@ Ext.define('Tualo.ReportExport.AccountingExport', {
             itemId: 'positions',
             title: 'Rechnungsausgang',
             disabled: true,
-            store: { fields: ['id', 'beleg', 'pos', 'periode', 'konto', 'export_datei'] },
-            selModel: {
-                selType: 'checkboxmodel',
-                listeners: {
-                    beforeselect: function (selection, record) {
-                        return !record.get('export_datei');
-                    }
-                }
-            },
+            store: { fields: ['id', 'beleg', 'pos', 'periode', 'konto'] },
+            selModel: { selType: 'checkboxmodel' },
             columns: [
                 { text: 'Beleg', dataIndex: 'beleg', flex: 1 },
                 { text: 'Position', dataIndex: 'pos', flex: 1 },
                 { text: 'Positions-ID', dataIndex: 'id', flex: 1 },
                 { text: 'Buchungsperiode', dataIndex: 'periode', flex: 1 },
-                { text: 'Konto', dataIndex: 'konto', flex: 1 },
-                { text: 'Export-Nr.', dataIndex: 'export_datei', flex: 1 }
+                { text: 'Konto', dataIndex: 'konto', flex: 1 }
             ],
             tbar: [{
                 xtype: 'textfield',
@@ -134,6 +126,10 @@ Ext.define('Tualo.ReportExport.AccountingExport', {
     loadPositions: function (start, period) {
         const grid = this.down('#positions');
         this.request(grid, 'positions', 'GET', { start: start, period: period }, (result) => {
+            if (start > 0 && result.rows.length === 0) {
+                this.loadPositions(0, period);
+                return;
+            }
             this.start = start;
             this.period = period;
             grid.getSelectionModel().deselectAll();

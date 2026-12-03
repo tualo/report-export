@@ -10,7 +10,7 @@ Vorausgesetzt werden die vorhandenen, in DS registrierten Views `view_rechnungsa
 
 ## Benutzung
 
-- **Rechnungsausgang:** Optional nach Buchungsperiode (`JJJJ-MM`, DS-Feld `helperperiod`) filtern und die gewünschten Positionszeilen auf der aktuellen Seite markieren. Jede Auswahl exportiert den vollständigen Beleg: einen unveränderten `RAD40`-Kopf und seine `RAE40`-Positionen. Mehrere markierte Positionen desselben Belegs führen nicht zu doppelten Zeilen. Der Export weist alle Positionen des Belegs derselben Datei zu.
+- **Rechnungsausgang:** Die Liste zeigt nur Positionen von Belegen, die noch keiner Exportdatei oder Altbestandsmarkierung zugeordnet sind. Optional nach Buchungsperiode (`JJJJ-MM`, DS-Feld `helperperiod`) filtern und die gewünschten Positionszeilen auf der aktuellen Seite markieren. Jede Auswahl exportiert den vollständigen Beleg: einen unveränderten `RAD40`-Kopf und seine `RAE40`-Positionen. Mehrere markierte Positionen desselben Belegs führen nicht zu doppelten Zeilen. Der Export weist alle Positionen des Belegs derselben Datei zu.
 - **Kundenstammdaten:** Exportiert die komplette DS-Sicht ohne Periodenfilter. Die Datei wird ebenfalls archiviert, ohne Rechnungspositionen zuzuordnen.
 - **Exporthistorie:** Zeigt die eigenen Dateien, solange Leserecht für den jeweiligen Datensatz besteht. Ein erneuter Download lädt die archivierten Originalbytes und erzeugt keinen neuen Export.
 
