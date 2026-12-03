@@ -45,7 +45,7 @@ try {
         FOREIGN KEY (beleg) REFERENCES blg_hdr_rechnung (id)) ENGINE=InnoDB');
     $migration = file_get_contents(__DIR__ . '/../src/sql/export_datei.sql');
     for ($i = 0; $i < 2; $i++) {
-        foreach (array_filter(array_map('trim', explode(';', $migration))) as $statement) {
+        foreach (array_filter(array_map('trim', $db->explode_by_delimiter($migration))) as $statement) {
             $sql->query($statement);
         }
     }

@@ -1,3 +1,5 @@
+delimiter ;
+
 CREATE TABLE IF NOT EXISTS export_datei (
     id INT NOT NULL AUTO_INCREMENT,
     datensatz VARCHAR(64) NOT NULL,
