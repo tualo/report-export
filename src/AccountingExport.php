@@ -18,9 +18,7 @@ class AccountingExport
     private const MAX_INVOICE_ROWS = 10000;
     private const MAX_CUSTOMER_ROWS = 10000;
 
-    public function __construct(private Database $db)
-    {
-    }
+    public function __construct(private Database $db) {}
 
     public static function period(mixed $value): ?string
     {
@@ -110,6 +108,8 @@ class AccountingExport
             throw new RuntimeException('Die Exporttransaktion konnte nicht gestartet werden.');
         }
         try {
+
+
             $selected = implode(',', array_map('intval', $ids));
             $headers = $this->db->direct(
                 'SELECT h.id, LEFT(h.buchungsdatum, 7) periode FROM blg_hdr_rechnung h
@@ -190,11 +190,11 @@ class AccountingExport
     {
         return $this->db->direct(
             'SELECT e.id, e.erstellt_am, e.periode, e.dateiname, e.zeilen, e.positionen
-             FROM export_datei e WHERE e.erstellt_von = {user}
+             FROM export_datei e WHERE (e.erstellt_von = {user} OR (e.datensatz = {invoices} AND e.zeilen = 0))
              AND EXISTS (SELECT 1 FROM ds_access a JOIN view_session_groups g ON a.role = g.`group`
                  WHERE a.table_name = e.datensatz AND a.`read` = 1)
              ORDER BY e.id DESC',
-            ['user' => $user]
+            ['user' => $user, 'invoices' => self::INVOICES]
         );
     }
 
@@ -202,7 +202,7 @@ class AccountingExport
     {
         $file = $this->db->singleRow(
             'SELECT e.dateiname, e.inhalt FROM export_datei e
-             WHERE e.id = {id} AND e.erstellt_von = {user}
+             WHERE e.id = {id} AND e.erstellt_von = {user} AND e.zeilen > 0
              AND EXISTS (SELECT 1 FROM ds_access a JOIN view_session_groups g ON a.role = g.`group`
                  WHERE a.table_name = e.datensatz AND a.`read` = 1)',
             ['id' => $id, 'user' => $user]
@@ -274,7 +274,7 @@ class AccountingExport
         }
         $columns = DSExporterHelper::getExportColumns($this->db, $dataset);
         $expected = range(1, $dataset === self::INVOICES ? 70 : 74);
-        $order = array_map(static fn ($column) => (int)substr((string)$column, 0, 2), array_keys($columns));
+        $order = array_map(static fn($column) => (int)substr((string)$column, 0, 2), array_keys($columns));
         if ($order !== $expected) {
             throw new RuntimeException('Die DS-Exportspalten für den Buchhaltungsdatensatz sind nicht korrekt eingerichtet.');
         }
@@ -308,8 +308,10 @@ class AccountingExport
             throw new RuntimeException('Das Dateiarchiv konnte nicht geöffnet werden.');
         }
         try {
-            if (!$statement->bind_param('ssssiis', $dataset, $user, $period, $name, $count, $positions, $content)
-                || !$statement->execute()) {
+            if (
+                !$statement->bind_param('ssssiis', $dataset, $user, $period, $name, $count, $positions, $content)
+                || !$statement->execute()
+            ) {
                 throw new RuntimeException('Die Exportdatei konnte nicht archiviert werden.');
             }
             return (int)$statement->insert_id;

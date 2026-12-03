@@ -3,9 +3,11 @@
 use Tualo\Office\Basic\MYSQL\Database;
 use Tualo\Office\Basic\TualoApplication as App;
 use Tualo\Office\ReportExport\AccountingExport as Exporter;
+use Tualo\Office\ReportExport\LegacyExport;
 
 require $argv[1] ?? __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../src/AccountingExport.php';
+require_once __DIR__ . '/../src/LegacyExport.php';
 
 function expect(bool $condition, string $message): void
 {
@@ -119,6 +121,30 @@ try {
     expect($exporter->download('bookkeeper', (string)$customerId)['inhalt'] === "\"1001\",\"M\xFCller\"\n", 'Archived DIFX bytes');
     $history = $exporter->history('bookkeeper');
     expect(count($history) === 2 && (int)$history[0]['positionen'] === 0 && (int)$history[1]['positionen'] === 2, 'Archive metadata');
+
+    $sql->query("INSERT INTO blg_hdr_rechnung VALUES (122,'2026-01-31'),(123,'2025-12-01'),(124,NULL)");
+    $sql->query('INSERT INTO blg_pos_rechnung (id,beleg,pos) VALUES (12,12,3),(40,122,1),(41,122,2),(50,123,1),(60,124,1)');
+    $expected = ['belege' => 3, 'positionen' => 4];
+    expect(LegacyExport::mark($db, '2026-01', false) === $expected, 'Legacy preview includes the cutoff day and skips partial exports');
+    expect(count($exporter->history('bookkeeper')) === 2, 'Legacy preview does not create an archive entry');
+    $sql->query("CREATE TRIGGER reject_legacy_assignment BEFORE UPDATE ON blg_pos_rechnung
+        FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test: legacy assignment failed'");
+    try {
+        LegacyExport::mark($db, '2026-01', true);
+        throw new RuntimeException('Expected legacy assignment failure');
+    } catch (mysqli_sql_exception $exception) {
+        expect(str_contains($exception->getMessage(), 'Test: legacy assignment failed'), $exception->getMessage());
+    }
+    $sql->query('DROP TRIGGER reject_legacy_assignment');
+    expect($exporter->history('other-bookkeeper') === [], 'Failed legacy assignment rolls back its marker');
+    expect(LegacyExport::mark($db, '2026-01', true) === $expected, 'Legacy mark matches the preview');
+    $legacy = $exporter->history('other-bookkeeper');
+    expect(count($legacy) === 1 && (int)$legacy[0]['zeilen'] === 0 && (int)$legacy[0]['positionen'] === 4, 'Shared legacy marker without a file');
+    $assigned = $sql->query('SELECT id FROM blg_pos_rechnung WHERE export_datei = ' . (int)$legacy[0]['id'] . ' ORDER BY id');
+    expect(array_map('intval', array_column($assigned->fetch_all(), 0)) === [30, 40, 41, 50], 'Legacy mark only affects the selected complete invoices');
+    expect(LegacyExport::mark($db, '2026-01', true) === ['belege' => 0, 'positionen' => 0], 'Legacy mark is idempotent');
+    expect(count($exporter->history('other-bookkeeper')) === 1, 'No extra marker on a repeated run');
+    rejected(fn () => $exporter->download('CLI', (string)$legacy[0]['id']), 'nicht verfügbar');
     $sql->query("DELETE FROM ds_access WHERE table_name='$invoices'");
     rejected(fn () => $exporter->download('bookkeeper', (string)$id), 'nicht verfügbar');
     expect(count($exporter->history('bookkeeper')) === 1, 'History respects revoked DS permissions');

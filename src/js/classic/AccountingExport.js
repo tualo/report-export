@@ -65,14 +65,18 @@ Ext.define('Tualo.ReportExport.AccountingExport', {
             store: { fields: ['id', 'erstellt_am', 'periode', 'dateiname', 'zeilen', 'positionen'] },
             columns: [
                 { text: 'Export-Nr.', dataIndex: 'id' },
-                { text: 'Datei', dataIndex: 'dateiname', flex: 2 },
+                {
+                    text: 'Datei / Markierung', dataIndex: 'dateiname', flex: 2,
+                    renderer: (name, meta, record) => Ext.String.htmlEncode(name)
+                        + (Number(record.get('zeilen')) === 0 ? ' (kein Download)' : '')
+                },
                 { text: 'Erstellt am', dataIndex: 'erstellt_am', flex: 1 },
                 { text: 'Buchungsperiode', dataIndex: 'periode', flex: 1 },
                 { text: 'Zeilen', dataIndex: 'zeilen' },
                 { text: 'Positionen', dataIndex: 'positionen' }
             ],
             listeners: {
-                itemdblclick: (view, record) => this.download(record.get('id'))
+                itemdblclick: (view, record) => this.downloadHistory(record)
             },
             tbar: [{
                 text: 'Neu laden',
@@ -81,8 +85,7 @@ Ext.define('Tualo.ReportExport.AccountingExport', {
                 text: 'Datei herunterladen',
                 handler: () => {
                     const record = this.down('#history').getSelectionModel().getSelection()[0];
-                    if (record) this.download(record.get('id'));
-                    else Ext.Msg.alert('Buchhaltungsexport', 'Bitte eine Datei auswählen.');
+                    this.downloadHistory(record);
                 }
             }]
         }, {
@@ -174,6 +177,16 @@ Ext.define('Tualo.ReportExport.AccountingExport', {
             this.loadHistory(false);
             if (path === 'invoices') this.loadPositions(this.start, this.period);
         });
+    },
+
+    downloadHistory: function (record) {
+        if (!record) {
+            Ext.Msg.alert('Buchhaltungsexport', 'Bitte eine Datei auswählen.');
+        } else if (Number(record.get('zeilen')) === 0) {
+            Ext.Msg.alert('Buchhaltungsexport', 'Für diese Altbestandsmarkierung gibt es keine Exportdatei.');
+        } else {
+            this.download(record.get('id'));
+        }
     },
 
     download: function (id) {

@@ -16,7 +16,18 @@ Vorausgesetzt werden die vorhandenen, in DS registrierten Views `view_rechnungsa
 
 Datei und Positionszuordnung werden beim Rechnungsexport gemeinsam gespeichert. Wenn ein Beleg bereits (auch teilweise) zugeordnet ist oder im View nicht vollständig vorliegt, wird der gesamte neue Auftrag abgelehnt. Pro Datei sind bis zu 10.000 Zeilen möglich, beim Rechnungsexport einschließlich RAD40-Köpfen.
 
-**Umstellung:** Frühere Downloads über DS haben keine Positionszuordnung. Die Migration nimmt keine rückwirkende Markierung vor. Vor dem ersten Export bereits verbuchte Belege daher aus der Auswahl lassen. Der bisherige generische DS-Download bleibt unverändert und führt auch weiterhin kein Exportarchiv; für die Nachverfolgung ausschließlich die neue Maske verwenden.
+## Altbestand markieren
+
+Frühere DS-Downloads haben keine Positionszuordnung. Wenn alle Rechnungen bis zu einer bestimmten Buchungsperiode bereits an die Buchhaltung übergeben wurden, können sie ohne neue Exportdatei markiert werden. Beispiel:
+
+```sh
+./tm report-export-mark-legacy --client fb_wvd --through 2026-10
+./tm report-export-mark-legacy --client fb_wvd --through 2026-10 --apply
+```
+
+Der erste Aufruf zeigt die Anzahl der Belege und Positionen, ohne Daten zu ändern. Erst `--apply` markiert vollständige, bisher unzugeordnete Belege bis einschließlich des letzten Tages der angegebenen Periode. Belege ohne Buchungsdatum oder mit mindestens einer bereits zugeordneten Position bleiben unverändert. Wiederholte Aufrufe erzeugen keinen leeren Historieneintrag. Der Eintrag **Altbestand bis …** ist mit Leserecht für den Rechnungsausgang sichtbar, hat aber keine herunterladbare Datei.
+
+Der bisherige generische DS-Download bleibt unverändert und führt kein Exportarchiv. Für die laufende Nachverfolgung ausschließlich die neue Maske verwenden.
 
 ## Integrationstest
 
