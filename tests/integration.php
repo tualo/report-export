@@ -1,0 +1,129 @@
+<?php
+
+use Tualo\Office\Basic\MYSQL\Database;
+use Tualo\Office\Basic\TualoApplication as App;
+use Tualo\Office\ReportExport\AccountingExport as Exporter;
+
+require $argv[1] ?? __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/../src/AccountingExport.php';
+
+function expect(bool $condition, string $message): void
+{
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+function rejected(callable $action, string $message): void
+{
+    try {
+        $action();
+    } catch (InvalidArgumentException $exception) {
+        expect(str_contains($exception->getMessage(), $message), $exception->getMessage());
+        return;
+    }
+    throw new RuntimeException('Expected export rejection: ' . $message);
+}
+
+$host = '127.0.0.1';
+$user = getenv('REPORT_EXPORT_TEST_USER') ?: getenv('USER');
+$password = getenv('REPORT_EXPORT_TEST_PASSWORD') ?: '';
+$schema = 'report_export_test_' . bin2hex(random_bytes(6));
+$directory = sys_get_temp_dir() . '/' . $schema;
+$admin = new mysqli($host, $user, $password);
+$admin->query('CREATE DATABASE `' . $schema . '` CHARACTER SET utf8mb4');
+mkdir($directory, 0700);
+
+try {
+    App::set('configuration', []);
+    App::set('tempPath', $directory);
+    $db = new Database($user, $password, $schema, $host);
+    $sql = $db->mysqli;
+    $sql->set_charset('utf8mb4');
+    $sql->query('CREATE TABLE blg_hdr_rechnung (id BIGINT PRIMARY KEY, buchungsdatum DATE) ENGINE=InnoDB');
+    $sql->query('CREATE TABLE blg_pos_rechnung (id BIGINT PRIMARY KEY, beleg BIGINT NOT NULL, pos INT,
+        FOREIGN KEY (beleg) REFERENCES blg_hdr_rechnung (id)) ENGINE=InnoDB');
+    $migration = file_get_contents(__DIR__ . '/../src/sql/export_datei.sql');
+    for ($i = 0; $i < 2; $i++) {
+        foreach (array_filter(array_map('trim', explode(';', $migration))) as $statement) {
+            $sql->query($statement);
+        }
+    }
+    $sql->query("INSERT INTO blg_hdr_rechnung VALUES (12,'2026-01-01'),(120,'2026-02-01'),(121,'2026-01-01')");
+    $sql->query('INSERT INTO blg_pos_rechnung (id,beleg,pos) VALUES (10,12,1),(11,12,2),(20,120,1),(30,121,1)');
+    $sql->query('CREATE TABLE ds (table_name VARCHAR(64), displayfield VARCHAR(32), read_table VARCHAR(64),
+        searchfield VARCHAR(32), searchany INT, phpexporter VARCHAR(20))');
+    $sql->query('CREATE TABLE ds_column (table_name VARCHAR(64), column_name VARCHAR(32), data_type VARCHAR(16),
+        existsreal INT, is_primary INT, is_generated INT)');
+    $sql->query('CREATE TABLE ds_column_list_export (table_name VARCHAR(64), column_name VARCHAR(32),
+        label VARCHAR(32), active INT, position INT)');
+    $sql->query('CREATE TABLE ds_access (table_name VARCHAR(64), role VARCHAR(16), `read` INT)');
+    $sql->query("CREATE VIEW view_session_groups AS SELECT 'test' AS `group`");
+
+    $invoices = Exporter::INVOICES;
+    $customers = Exporter::CUSTOMERS;
+    foreach ([$invoices => 70, $customers => 74] as $dataset => $count) {
+        $invoice = $dataset === $invoices;
+        $key = $invoice ? 'row_id' : '01_kunde';
+        $fields = [];
+        for ($i = 1; $i <= $count; $i++) {
+            $column = sprintf('%02d', $i) . ($invoice ? '' : '_kunde');
+            $fields[] = '`' . $column . '` VARCHAR(100)';
+            $sql->query("INSERT INTO ds_column VALUES ('$dataset','$column','varchar',1," . (int)($column === $key) . ',0)');
+            $sql->query("INSERT INTO ds_column_list_export VALUES ('$dataset','$column','$column',1,$i)");
+        }
+        if ($invoice) {
+            $fields[] = 'row_id CHAR(15), helperperiod CHAR(7)';
+            $sql->query("INSERT INTO ds_column VALUES ('$dataset','row_id','char',1,1,0),('$dataset','helperperiod','char',1,0,0)");
+        }
+        $sql->query("CREATE TABLE `$dataset` (" . implode(',', $fields) . ')');
+        $sql->query("INSERT INTO ds VALUES ('$dataset','$key','','',0,'DIFX')");
+        $sql->query("INSERT INTO ds_access VALUES ('$dataset','test',1)");
+    }
+    $sql->query("INSERT INTO `$invoices` (`01`,`02`,`04`,row_id,helperperiod) VALUES
+        ('RAD40','0','12','120000000000000','2026-01'),
+        ('RAD40','0','120','120000000000000','2026-02'),
+        ('RAE40','100',NULL,'120000000000010','2026-01'),
+        ('RAE40','200',NULL,'120000000000011','2026-01'),
+        ('RAE40','300',NULL,'120000000000020','2026-02'),
+        ('RAE40','400',NULL,'121000000000030','2026-01')");
+    $sql->query("INSERT INTO `$customers` (`01_kunde`,`02_kunde`) VALUES ('1001','Müller')");
+
+    $exporter = new Exporter($db);
+    rejected(fn () => Exporter::period('2026-13'), 'Buchungsperiode');
+    rejected(fn () => Exporter::selection('[{"id":10}]'), 'Positionsnummer');
+    expect(array_column($exporter->positions('2026-01', 0)['rows'], 'id') === ['10', '11', '30'], 'Period filter');
+    rejected(fn () => $exporter->invoices('bookkeeper', ['10', '20'], '2026-01'), 'außerhalb');
+    rejected(fn () => $exporter->invoices('bookkeeper', ['30'], '2026-01'), 'nicht alle Zeilen');
+    expect($exporter->history('bookkeeper') === [], 'Rejected export must not leave a file');
+
+    $id = $exporter->invoices('bookkeeper', ['11'], '2026-01');
+    $file = $exporter->download('bookkeeper', (string)$id);
+    expect($file['inhalt'] === "\"RAD40\",\"0\",\"12\"\n\"RAE40\",\"100\"\n\"RAE40\",\"200\"\n", 'DIFX contains exactly the selected invoice');
+    $marked = array_column($exporter->positions('2026-01', 0)['rows'], 'export_datei');
+    expect($marked === [(string)$id, (string)$id, null], 'Only positions of the complete exported invoice are marked');
+    rejected(fn () => $exporter->invoices('bookkeeper', ['10'], null), 'bereits exportiert');
+    $sql->query("CREATE TRIGGER reject_assignment BEFORE UPDATE ON blg_pos_rechnung
+        FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test: assignment failed'");
+    try {
+        $exporter->invoices('bookkeeper', ['20'], '2026-02');
+        throw new RuntimeException('Expected assignment failure');
+    } catch (mysqli_sql_exception $exception) {
+        expect(str_contains($exception->getMessage(), 'Test: assignment failed'), $exception->getMessage());
+    }
+    $sql->query('DROP TRIGGER reject_assignment');
+    expect(count($exporter->history('bookkeeper')) === 1, 'Assignment failure must roll back the archived file');
+    expect($exporter->positions('2026-02', 0)['rows'][0]['export_datei'] === null, 'Failed assignment leaves the invoice unexported');
+    rejected(fn () => $exporter->download('someone-else', (string)$id), 'nicht verfügbar');
+    $customerId = $exporter->customers('bookkeeper');
+    expect($exporter->download('bookkeeper', (string)$customerId)['inhalt'] === "\"1001\",\"M\xFCller\"\n", 'Archived DIFX bytes');
+    $history = $exporter->history('bookkeeper');
+    expect(count($history) === 2 && (int)$history[0]['positionen'] === 0 && (int)$history[1]['positionen'] === 2, 'Archive metadata');
+    $sql->query("DELETE FROM ds_access WHERE table_name='$invoices'");
+    rejected(fn () => $exporter->download('bookkeeper', (string)$id), 'nicht verfügbar');
+    expect(count($exporter->history('bookkeeper')) === 1, 'History respects revoked DS permissions');
+    echo "Buchhaltungsexport: Integrationstest bestanden.\n";
+} finally {
+    $admin->query('DROP DATABASE `' . $schema . '`');
+    rmdir($directory);
+}

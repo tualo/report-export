@@ -1,0 +1,20 @@
+{
+  "name": "tualo/report-export",
+  "description": "Buchhaltungsexport für Tualo Office",
+  "type": "library",
+  "license": "MIT",
+  "version": "1.0.0",
+  "require": {
+    "php": ">=8.1",
+    "ext-mbstring": "*",
+    "ext-mysqli": "*",
+    "tualo/ds": "^1.8",
+    "tualo/dsx": "^1.0.25"
+  },
+  "autoload": {
+    "psr-4": {
+      "Tualo\\Office\\ReportExport\\": "src/"
+    },
+    "files": ["src/functions.php"]
+  }
+}

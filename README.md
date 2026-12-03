@@ -1,0 +1,23 @@
+# Buchhaltungsexport für Tualo Office
+
+## Einrichten
+
+1. `tualo/report-export` als Composer-Paket in die Tualo-Anwendung aufnehmen.
+2. `./tm install-sql-report-export --client fb_wvd` aus der Anwendung ausführen. Für andere Mandanten den Client-Namen ersetzen. Die Migration legt das Dateiarchiv sowie die nullable Fremdschlüsselspalte `blg_pos_rechnung.export_datei` an.
+3. Das Ext-JS-Classic-Frontend neu kompilieren (`./tm compile --client fb_wvd`). Die Ansicht ist über `#report-export` erreichbar. Im Menüeditor kann diese Route als **Buchhaltungsexport** für die Buchhaltungsrollen hinterlegt werden.
+
+Vorausgesetzt werden die vorhandenen, in DS registrierten Views `view_rechnungsausgang_buchhaltung_classic_line_dif` und `view_kundenstammdaten_buchhaltung` mit Leserechten und dem Exporter `DIFX`. Die Exportfelder kommen aus der DS-Konfiguration: Rechnungsspalten `01`–`70` ohne `row_id` und `helperperiod`, Kundenspalten `01_…`–`74_…` in Feldreihenfolge. Die bestehenden Views und DS-Routen werden nicht geändert.
+
+## Benutzung
+
+- **Rechnungsausgang:** Optional nach Buchungsperiode (`JJJJ-MM`, DS-Feld `helperperiod`) filtern und die gewünschten Positionszeilen auf der aktuellen Seite markieren. Jede Auswahl exportiert den vollständigen Beleg: einen unveränderten `RAD40`-Kopf und seine `RAE40`-Positionen. Mehrere markierte Positionen desselben Belegs führen nicht zu doppelten Zeilen. Der Export weist alle Positionen des Belegs derselben Datei zu.
+- **Kundenstammdaten:** Exportiert die komplette DS-Sicht ohne Periodenfilter. Die Datei wird ebenfalls archiviert, ohne Rechnungspositionen zuzuordnen.
+- **Exporthistorie:** Zeigt die eigenen Dateien, solange Leserecht für den jeweiligen Datensatz besteht. Ein erneuter Download lädt die archivierten Originalbytes und erzeugt keinen neuen Export.
+
+Datei und Positionszuordnung werden beim Rechnungsexport gemeinsam gespeichert. Wenn ein Beleg bereits (auch teilweise) zugeordnet ist oder im View nicht vollständig vorliegt, wird der gesamte neue Auftrag abgelehnt. Pro Datei sind bis zu 10.000 Zeilen möglich, beim Rechnungsexport einschließlich RAD40-Köpfen.
+
+**Umstellung:** Frühere Downloads über DS haben keine Positionszuordnung. Die Migration nimmt keine rückwirkende Markierung vor. Vor dem ersten Export bereits verbuchte Belege daher aus der Auswahl lassen. Der bisherige generische DS-Download bleibt unverändert und führt auch weiterhin kein Exportarchiv; für die Nachverfolgung ausschließlich die neue Maske verwenden.
+
+## Integrationstest
+
+`php tests/integration.php` verwendet die Composer-Abhängigkeiten des Pakets. Alternativ kann der Autoloader einer installierten Tualo-Anwendung als Argument übergeben werden. Der Test legt auf `127.0.0.1` ein zufällig benanntes, temporäres Schema mit synthetischen Daten an und löscht es danach. Zugang über `REPORT_EXPORT_TEST_USER` und optional `REPORT_EXPORT_TEST_PASSWORD`.
