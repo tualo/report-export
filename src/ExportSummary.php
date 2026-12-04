@@ -8,26 +8,32 @@ use Tualo\Office\RemoteBrowser\RemotePDF;
 
 class ExportSummary
 {
-    public static function amounts(string $dif, int $positions): array
+    public static function amounts(string $dif, int $lines): array
     {
         $accounts = [];
-        $count = 0;
+        $count = $positionCount = 0;
+        $factor = null;
         foreach (explode("\n", rtrim($dif, "\n")) as $line) {
+            ++$count;
             $fields = str_getcsv($line, ',', '"', '');
             if ($fields[0] === 'RAD40') {
+                if (!isset($fields[1]) || !in_array($fields[1], ['0', '1', '2'], true)) {
+                    throw new RuntimeException('Die DIFX-Datei enthält eine ungültige Belegart.');
+                }
+                $factor = $fields[1] === '0' ? 1 : -1;
                 continue;
             }
-            if ($fields[0] !== 'RAE40' || !isset($fields[11]) || !preg_match('/\A-?[0-9]+\z/', $fields[1])) {
+            if ($factor === null || $fields[0] !== 'RAE40' || !isset($fields[11]) || !preg_match('/\A-?[0-9]+\z/', $fields[1])) {
                 throw new RuntimeException('Die DIFX-Datei enthält eine ungültige Positionszeile.');
             }
             $account = $fields[1];
             // RAE40 fields 09 and 12 are the exported net amounts, not the repeated 10 and 13.
-            $accounts[$account][0] = ($accounts[$account][0] ?? 0) + self::cents($fields[8]);
-            $accounts[$account][19] = ($accounts[$account][19] ?? 0) + self::cents($fields[11]);
-            ++$count;
+            $accounts[$account][0] = ($accounts[$account][0] ?? 0) + self::cents($fields[8]) * $factor;
+            $accounts[$account][19] = ($accounts[$account][19] ?? 0) + self::cents($fields[11]) * $factor;
+            ++$positionCount;
         }
-        if ($count === 0 || $count !== $positions) {
-            throw new RuntimeException('Die Positionsanzahl der DIFX-Datei stimmt nicht mit dem Export überein.');
+        if ($positionCount === 0 || $count !== $lines) {
+            throw new RuntimeException('Die Zeilenanzahl der DIFX-Datei stimmt nicht mit dem Export überein.');
         }
         ksort($accounts, SORT_NUMERIC);
         $rows = [];

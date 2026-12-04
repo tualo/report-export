@@ -8,6 +8,7 @@ use Tualo\Office\ReportExport\LegacyExport;
 require $argv[1] ?? __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../src/AccountingExport.php';
 require_once __DIR__ . '/../src/ExportSummary.php';
+require_once __DIR__ . '/../src/InvoiceLines.php';
 require_once __DIR__ . '/../src/LegacyExport.php';
 
 function expect(bool $condition, string $message): void
@@ -43,7 +44,8 @@ try {
     $db = new Database($user, $password, $schema, $host);
     $sql = $db->mysqli;
     $sql->set_charset('utf8mb4');
-    $sql->query('CREATE TABLE blg_hdr_rechnung (id BIGINT PRIMARY KEY, buchungsdatum DATE) ENGINE=InnoDB');
+    $sql->query('CREATE TABLE blg_hdr_rechnung (id BIGINT PRIMARY KEY, buchungsdatum DATE, brutto DECIMAL(11,2) DEFAULT 0) ENGINE=InnoDB');
+    $sql->query('CREATE TABLE blg_rejected_rechnung (destination BIGINT NOT NULL) ENGINE=InnoDB');
     $sql->query('CREATE TABLE blg_pos_rechnung (id BIGINT PRIMARY KEY, beleg BIGINT NOT NULL, pos INT,
         FOREIGN KEY (beleg) REFERENCES blg_hdr_rechnung (id)) ENGINE=InnoDB');
     $migration = file_get_contents(__DIR__ . '/../src/sql/export_datei.sql');
@@ -52,7 +54,7 @@ try {
             $sql->query($statement);
         }
     }
-    $sql->query("INSERT INTO blg_hdr_rechnung VALUES (12,'2026-01-01'),(120,'2026-02-01'),(121,'2026-01-01')");
+    $sql->query("INSERT INTO blg_hdr_rechnung (id,buchungsdatum) VALUES (12,'2026-01-01'),(120,'2026-02-01'),(121,'2026-01-01')");
     $sql->query('INSERT INTO blg_pos_rechnung (id,beleg,pos) VALUES (10,12,1),(11,12,2),(20,120,1),(30,121,1)');
     $sql->query('CREATE TABLE ds (table_name VARCHAR(64), displayfield VARCHAR(32), read_table VARCHAR(64),
         searchfield VARCHAR(32), searchany INT, phpexporter VARCHAR(20))');
@@ -94,7 +96,7 @@ try {
     $sql->query("INSERT INTO `$customers` (`kunde_01`,`kunde_02`) VALUES ('1001','Müller')");
     $sql->query("UPDATE `$invoices` SET `03`=' ', `04`='01', `05`='001', `06`='0', `07`='0', `08`='',
         `09`=IF(`02`='100','0.30','0'), `10`=`09`, `11`='009',
-        `12`=IF(`02`='200','-12.40','0'), `13`=`12`
+        `12`=IF(`02`='200','12.40','0'), `13`=`12`
         WHERE `01`='RAE40'");
 
     $exporter = new Exporter($db);
@@ -108,17 +110,17 @@ try {
     $id = $exporter->invoices('bookkeeper', ['11'], '2026-01');
     $file = $exporter->download((string)$id);
     expect($file['inhalt'] === "\"RAD40\",\"0\",\"12\"\n"
-        . "\"RAE40\",\"100\",\" \",\"01\",\"001\",\"0\",\"0\",\"\",\"0.30\",\"0.30\",\"009\",\"0\",\"0\"\n"
-        . "\"RAE40\",\"200\",\" \",\"01\",\"001\",\"0\",\"0\",\"\",\"0\",\"0\",\"009\",\"-12.40\",\"-12.40\"\n",
+        . "\"RAE40\",\"100\",\" \",\"01\",\"001\",\"0\",\"0\",\"\",\"0.30\",\"0.30\",\"009\",\"0.00\",\"0.00\"\n"
+        . "\"RAE40\",\"200\",\" \",\"01\",\"001\",\"0\",\"0\",\"\",\"0.00\",\"0.00\",\"009\",\"12.40\",\"12.40\"\n",
         'DIFX contains exactly the selected invoice');
     $summary = $exporter->summary((string)$id);
     expect($summary['period'] === '2026-01' && !$summary['periodFromAssignments'], 'Summary uses the archived filter period');
     expect($summary['accounts'] === [
         ['account' => '100', 'net0' => '0,30', 'net19' => '0,00', 'total' => '0,30'],
-        ['account' => '200', 'net0' => '0,00', 'net19' => '-12,40', 'total' => '-12,40'],
+        ['account' => '200', 'net0' => '0,00', 'net19' => '12,40', 'total' => '12,40'],
     ], 'Summary reads each exported net amount exactly once');
-    expect($summary['totals'] === ['net0' => '0,30', 'net19' => '-12,40', 'total' => '-12,10'],
-        'Grand total sums both VAT groups across accounts, including negative amounts');
+    expect($summary['totals'] === ['net0' => '0,30', 'net19' => '12,40', 'total' => '12,70'],
+        'Grand total sums both VAT groups across accounts');
     $sql->query("UPDATE `$invoices` SET `09`='99.99' WHERE `01`='RAE40'");
     $sql->query('UPDATE export_datei SET periode=NULL WHERE id=' . $id);
     $range = $exporter->summary((string)$id);
@@ -144,7 +146,7 @@ try {
     expect(array_map('intval', array_column($history, 'id')) === [$customerId, $id], 'History includes exports by different users');
     expect(count($history) === 2 && (int)$history[0]['positionen'] === 0 && (int)$history[1]['positionen'] === 2, 'Archive metadata');
 
-    $sql->query("INSERT INTO blg_hdr_rechnung VALUES (122,'2026-01-31'),(123,'2025-12-01'),(124,NULL)");
+    $sql->query("INSERT INTO blg_hdr_rechnung (id,buchungsdatum) VALUES (122,'2026-01-31'),(123,'2025-12-01'),(124,NULL)");
     $sql->query('INSERT INTO blg_pos_rechnung (id,beleg,pos) VALUES (12,12,3),(40,122,1),(41,122,2),(50,123,1),(60,124,1)');
     $sql->query("INSERT INTO `$invoices` (`01`,`02`,row_id,helperperiod)
         VALUES ('RAE40','100','120000000000012','2026-01')");
@@ -172,7 +174,7 @@ try {
     rejected(fn () => $exporter->download((string)$legacy[0]['id']), 'nicht verfügbar');
     expect($exporter->positions('2026-01', 0) === ['rows' => [], 'more' => false], 'Legacy-marked rows also disappear');
 
-    $sql->query("INSERT INTO blg_hdr_rechnung VALUES (400,'2026-03-01'),(401,'2026-03-01')");
+    $sql->query("INSERT INTO blg_hdr_rechnung (id,buchungsdatum) VALUES (400,'2026-03-01'),(401,'2026-03-01')");
     $sql->query('INSERT INTO blg_pos_rechnung (id,beleg,pos,export_datei)
         SELECT 1000+seq, IF(seq<=105,400,401), seq, IF(seq<=105,' . (int)$legacy[0]['id'] . ',NULL) FROM seq_1_to_206');
     $sql->query("INSERT INTO `$invoices` (`01`,`02`,row_id,helperperiod)
@@ -182,6 +184,56 @@ try {
     expect($page['more'] && array_column($page['rows'], 'id') === array_map('strval', range(1106, 1205)), 'Open positions fill the first page even when earlier rows are already exported');
     $page = $exporter->positions('2026-03', 100);
     expect(!$page['more'] && array_column($page['rows'], 'id') === ['1206'], 'Offset and next-page state count only open positions');
+
+    $sql->query("INSERT INTO blg_hdr_rechnung VALUES
+        (125,'2026-04-01',8),(126,'2026-04-01',-5),(127,'2026-04-01',-4),(128,'2026-04-01',1)");
+    $sql->query('INSERT INTO blg_rejected_rechnung VALUES (126),(126)');
+    $sql->query('INSERT INTO blg_pos_rechnung (id,beleg,pos) VALUES
+        (150,125,1),(151,125,2),(152,125,3),(160,126,1),(161,126,2),(170,127,1),(180,128,1)');
+    foreach ([125, 126, 127, 128] as $invoice) {
+        $amount = $invoice === 126 ? '-5.00' : ($invoice === 127 ? '-4.00' : '0.00');
+        $sql->query("INSERT INTO `$invoices` (`01`,`02`,`04`,`22`,`23`,`24`,`25`,`32`,`33`,`34`,`35`,`37`,`38`,`39`,`40`,row_id,helperperiod)
+            VALUES ('RAD40','0','$invoice','$amount','$amount','$amount','$amount','$amount','0','0','0','0','0','0','0',
+                    RPAD('$invoice',15,'0'),'2026-04')");
+    }
+    $headerFill = [];
+    foreach (array_merge(range(5, 21), range(26, 31), [36]) as $field) {
+        $headerFill[] = '`' . sprintf('%02d', $field) . "`='0'";
+    }
+    $sql->query("UPDATE `$invoices` SET " . implode(',', $headerFill) . " WHERE `01`='RAD40' AND `04` IN ('125','126','127','128')");
+    foreach ([
+        [150, 125, '500', '10.00', '0'],
+        [151, 125, '500', '-4.00', '0'],
+        [152, 125, '500', '0', '2.00'],
+        [160, 126, '500', '-3.00', '0'],
+        [161, 126, '500', '-2.00', '0'],
+        [170, 127, '600', '0', '-4.00'],
+        [180, 128, '700', '-1.00', '0'],
+    ] as [$position, $invoice, $account, $net0, $net19]) {
+        $taxField = $net19 === '0' ? '' : '0';
+        $sql->query("INSERT INTO `$invoices` (`01`,`02`,`03`,`04`,`05`,`06`,`07`,`08`,`09`,`10`,`11`,`12`,`13`,row_id,helperperiod)
+            VALUES ('RAE40','$account',' ','01','001','0','0','$taxField','$net0','$net0','009','$net19','$net19',
+                    CONCAT(RPAD('$invoice',6,'0'),LPAD('$position',9,'0')),'2026-04')");
+    }
+    $historyBeforeRejection = count($exporter->history());
+    rejected(fn () => $exporter->invoices('bookkeeper', ['150', '180'], '2026-04'), 'Konto 700');
+    expect(count($exporter->history()) === $historyBeforeRejection
+        && (int)$sql->query('SELECT COUNT(*) FROM blg_pos_rechnung WHERE beleg IN (125,128) AND export_datei IS NOT NULL')->fetch_row()[0] === 0,
+        'Negative residual rolls back the complete export');
+    $groupedId = $exporter->invoices('bookkeeper', ['150', '160', '170'], '2026-04');
+    $grouped = $exporter->download((string)$groupedId);
+    expect((int)$grouped['positionen'] === 6 && (int)$grouped['zeilen'] === 7,
+        'Archive distinguishes original positions from grouped export rows');
+    $lines = array_map(fn ($line) => str_getcsv($line, ',', '"', ''), explode("\n", rtrim($grouped['inhalt'], "\n")));
+    expect(array_column($lines, 0) === ['RAD40','RAE40','RAE40','RAD40','RAE40','RAD40','RAE40'], 'Grouped rows remain under their own invoice');
+    expect([$lines[0][1], $lines[3][1], $lines[5][1]] === ['0','1','2'], 'Invoice, cancellation and credit types');
+    expect([$lines[1][8], $lines[2][11], $lines[4][8], $lines[6][11]] === ['6.00','2.00','5.00','4.00'],
+        'Positions are grouped by account and tax and converted to positive amounts');
+    expect($lines[3][21] === '5.00' && $lines[5][21] === '4.00', 'Cancellation and credit header amounts are positive');
+    expect($exporter->summary((string)$groupedId)['totals'] === ['net0' => '1,00', 'net19' => '-2,00', 'total' => '-1,00'],
+        'Summary applies the invoice type to grouped amounts');
+    expect((int)$sql->query("SELECT COUNT(*) FROM blg_pos_rechnung WHERE export_datei=$groupedId")->fetch_row()[0] === 6,
+        'All original positions are assigned to the archive');
     $sql->query("DELETE FROM ds_access WHERE table_name='$invoices'");
     rejected(fn () => $exporter->download((string)$id), 'nicht verfügbar');
     rejected(fn () => $exporter->summary((string)$id), 'nicht verfügbar');

@@ -107,7 +107,10 @@ class AccountingExport
 
             $selected = implode(',', array_map('intval', $ids));
             $headers = $this->db->direct(
-                'SELECT h.id, LEFT(h.buchungsdatum, 7) periode FROM blg_hdr_rechnung h
+                'SELECT h.id, LEFT(h.buchungsdatum, 7) periode,
+                    CASE WHEN EXISTS (SELECT 1 FROM blg_rejected_rechnung rejected WHERE rejected.destination = h.id)
+                         THEN \'1\' WHEN h.brutto < 0 THEN \'2\' ELSE \'0\' END belegart
+                 FROM blg_hdr_rechnung h
                  WHERE h.id IN (SELECT p.beleg FROM blg_pos_rechnung p WHERE p.id IN (' . $selected . '))
                  ORDER BY h.id FOR UPDATE',
                 [],
@@ -150,10 +153,8 @@ class AccountingExport
             $positionRows = $this->invoiceRows('RAE40', 'row_id', array_merge(...array_values($keys)));
             $rows = [];
             foreach ($headers as $invoice => $header) {
-                $rows[] = $headerRows[$invoice];
-                foreach ($keys[$invoice] as $key) {
-                    $rows[] = $positionRows[$key];
-                }
+                $invoicePositions = array_map(static fn($key) => $positionRows[$key], $keys[$invoice]);
+                array_push($rows, ...InvoiceLines::prepare((string)$invoice, $header['belegart'], $headerRows[$invoice], $invoicePositions));
             }
 
             $id = $this->archive(self::INVOICES, $user, $period, $rows, count($positions));
@@ -195,7 +196,7 @@ class AccountingExport
     public function download(string $id): array
     {
         $file = $this->db->singleRow(
-            'SELECT e.dateiname, e.inhalt, e.datensatz, e.periode, e.positionen FROM export_datei e
+            'SELECT e.dateiname, e.inhalt, e.datensatz, e.periode, e.positionen, e.zeilen FROM export_datei e
              WHERE e.id = {id} AND e.zeilen > 0
              AND EXISTS (SELECT 1 FROM ds_access a JOIN view_session_groups g ON a.role = g.`group`
                  WHERE a.table_name = e.datensatz AND a.`read` = 1)',
@@ -232,7 +233,7 @@ class AccountingExport
             'filename' => $file['dateiname'],
             'period' => $from === null ? 'Nicht vollständig ermittelbar' : ($from === $to ? $from : "$from bis $to"),
             'periodFromAssignments' => $period === null && $from !== null,
-        ] + ExportSummary::amounts($file['inhalt'], (int)$file['positionen']);
+        ] + ExportSummary::amounts($file['inhalt'], (int)$file['zeilen']);
     }
 
     private static function positionKey(array $position): string
