@@ -232,8 +232,7 @@ class AccountingExport
             'filename' => $file['dateiname'],
             'period' => $from === null ? 'Nicht vollständig ermittelbar' : ($from === $to ? $from : "$from bis $to"),
             'periodFromAssignments' => $period === null && $from !== null,
-            'accounts' => ExportSummary::accounts($file['inhalt'], (int)$file['positionen']),
-        ];
+        ] + ExportSummary::amounts($file['inhalt'], (int)$file['positionen']);
     }
 
     private static function positionKey(array $position): string
@@ -295,9 +294,9 @@ class AccountingExport
             throw new RuntimeException('Im Buchhaltungsdatensatz ist kein DIFX-Export eingerichtet.');
         }
         $columns = DSExporterHelper::getExportColumns($this->db, $dataset);
-        $expected = range(1, $dataset === self::INVOICES ? 70 : 74);
-        $order = array_map(static fn($column) => (int)substr((string)$column, 0, 2), array_keys($columns));
-        if ($order !== $expected) {
+        if ($dataset === self::CUSTOMERS) {
+            $columns = $this->customerExportColumns($columns);
+        } elseif (array_map(static fn($column) => (int)substr((string)$column, 0, 2), array_keys($columns)) !== range(1, 70)) {
             throw new RuntimeException('Die DS-Exportspalten für den Buchhaltungsdatensatz sind nicht korrekt eingerichtet.');
         }
 
@@ -340,5 +339,32 @@ class AccountingExport
         } finally {
             $statement->close();
         }
+    }
+
+    private function customerExportColumns(array $columns): array
+    {
+        $fields = $this->db->direct(
+            'SELECT LOWER(c.COLUMN_NAME) column_name FROM information_schema.COLUMNS c
+             JOIN ds d ON d.table_name = {dataset}
+             WHERE c.TABLE_SCHEMA = DATABASE()
+               AND c.TABLE_NAME = COALESCE(NULLIF(d.read_table, \'\'), d.table_name)
+             ORDER BY c.ORDINAL_POSITION',
+            ['dataset' => self::CUSTOMERS]
+        );
+        if (!is_array($fields) || count($fields) !== 74) {
+            throw new RuntimeException('Der Kundenstammdaten-View muss 74 DIFX-Felder bereitstellen.');
+        }
+        $expected = array_column($fields, 'column_name');
+        $columns = array_change_key_case($columns, CASE_LOWER);
+        $missing = array_diff($expected, array_keys($columns));
+        if ($missing) {
+            throw new RuntimeException('Im DS-Kundenstammdatenexport fehlen Spalten: ' . implode(', ', $missing));
+        }
+
+        $ordered = [];
+        foreach ($expected as $field) {
+            $ordered[$field] = $columns[$field];
+        }
+        return $ordered;
     }
 }

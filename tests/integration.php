@@ -67,13 +67,14 @@ try {
     $customers = Exporter::CUSTOMERS;
     foreach ([$invoices => 70, $customers => 74] as $dataset => $count) {
         $invoice = $dataset === $invoices;
-        $key = $invoice ? 'row_id' : '01_kunde';
+        $key = $invoice ? 'row_id' : 'kunde_01';
         $fields = [];
         for ($i = 1; $i <= $count; $i++) {
-            $column = sprintf('%02d', $i) . ($invoice ? '' : '_kunde');
+            $column = sprintf($invoice ? '%02d' : 'kunde_%02d', $i);
             $fields[] = '`' . $column . '` VARCHAR(100)';
             $sql->query("INSERT INTO ds_column VALUES ('$dataset','$column','varchar',1," . (int)($column === $key) . ',0)');
-            $sql->query("INSERT INTO ds_column_list_export VALUES ('$dataset','$column','$column',1,$i)");
+            $position = $invoice ? $i : $count + 1 - $i;
+            $sql->query("INSERT INTO ds_column_list_export VALUES ('$dataset','$column','$column',1,$position)");
         }
         if ($invoice) {
             $fields[] = 'row_id CHAR(15), helperperiod CHAR(7)';
@@ -90,7 +91,7 @@ try {
         ('RAE40','200',NULL,'120000000000011','2026-01'),
         ('RAE40','300',NULL,'120000000000020','2026-02'),
         ('RAE40','400',NULL,'121000000000030','2026-01')");
-    $sql->query("INSERT INTO `$customers` (`01_kunde`,`02_kunde`) VALUES ('1001','Müller')");
+    $sql->query("INSERT INTO `$customers` (`kunde_01`,`kunde_02`) VALUES ('1001','Müller')");
     $sql->query("UPDATE `$invoices` SET `03`=' ', `04`='01', `05`='001', `06`='0', `07`='0', `08`='',
         `09`=IF(`02`='100','0.30','0'), `10`=`09`, `11`='009',
         `12`=IF(`02`='200','-12.40','0'), `13`=`12`
@@ -116,6 +117,8 @@ try {
         ['account' => '100', 'net0' => '0,30', 'net19' => '0,00', 'total' => '0,30'],
         ['account' => '200', 'net0' => '0,00', 'net19' => '-12,40', 'total' => '-12,40'],
     ], 'Summary reads each exported net amount exactly once');
+    expect($summary['totals'] === ['net0' => '0,30', 'net19' => '-12,40', 'total' => '-12,10'],
+        'Grand total sums both VAT groups across accounts, including negative amounts');
     $sql->query("UPDATE `$invoices` SET `09`='99.99' WHERE `01`='RAE40'");
     $sql->query('UPDATE export_datei SET periode=NULL WHERE id=' . $id);
     $range = $exporter->summary((string)$id);

@@ -8,7 +8,7 @@ use Tualo\Office\RemoteBrowser\RemotePDF;
 
 class ExportSummary
 {
-    public static function accounts(string $dif, int $positions): array
+    public static function amounts(string $dif, int $positions): array
     {
         $accounts = [];
         $count = 0;
@@ -31,7 +31,10 @@ class ExportSummary
         }
         ksort($accounts, SORT_NUMERIC);
         $rows = [];
+        $net0 = $net19 = 0;
         foreach ($accounts as $account => $amounts) {
+            $net0 += $amounts[0];
+            $net19 += $amounts[19];
             $rows[] = [
                 'account' => (string)$account,
                 'net0' => self::format($amounts[0]),
@@ -39,7 +42,14 @@ class ExportSummary
                 'total' => self::format($amounts[0] + $amounts[19]),
             ];
         }
-        return $rows;
+        return [
+            'accounts' => $rows,
+            'totals' => [
+                'net0' => self::format($net0),
+                'net19' => self::format($net19),
+                'total' => self::format($net0 + $net19),
+            ],
+        ];
     }
 
     public static function html(array $data): string

@@ -10,6 +10,7 @@ html(lang="de")
             th, td { padding: 6px 8px; border-bottom: 1px solid #bbb; text-align: right; }
             th:first-child, td:first-child { text-align: left; }
             thead { display: table-header-group; background: #eee; }
+            tfoot { display: table-row-group; background: #eee; font-weight: bold; }
             tr { break-inside: avoid; }
     body
         h1 Kontenbericht zum Rechnungsexport
@@ -31,3 +32,9 @@ html(lang="de")
                         td= row.net0
                         td= row.net19
                         td= row.total
+            tfoot
+                tr
+                    th(scope="row") Gesamtsumme
+                    td= totals.net0
+                    td= totals.net19
+                    td= totals.total

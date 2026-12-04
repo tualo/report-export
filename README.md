@@ -6,7 +6,7 @@
 2. `./tm install-sql-report-export --client <CLIENT>` aus der Anwendung ausführen. Für andere Mandanten den Client-Namen ersetzen. Die Migration legt das Dateiarchiv sowie die nullable Fremdschlüsselspalte `blg_pos_rechnung.export_datei` an.
 3. Das Ext-JS-Classic-Frontend neu kompilieren (`./tm compile --client <CLIENT>`). Die Ansicht ist über `#report-export` erreichbar. Im Menüeditor kann diese Route als **Buchhaltungsexport** für die Buchhaltungsrollen hinterlegt werden.
 
-Vorausgesetzt werden die vorhandenen, in DS registrierten Views `view_rechnungsausgang_buchhaltung_classic_line_dif` und `view_kundenstammdaten_buchhaltung` mit Leserechten und dem Exporter `DIFX`. Die Exportfelder kommen aus der DS-Konfiguration: Rechnungsspalten `01`–`70` ohne `row_id` und `helperperiod`, Kundenspalten `01_…`–`74_…` in Feldreihenfolge. Die bestehenden Views und DS-Routen werden nicht geändert.
+Vorausgesetzt werden die vorhandenen, in DS registrierten Views `view_rechnungsausgang_buchhaltung_classic_line_dif` und `view_kundenstammdaten_buchhaltung` mit Leserechten und dem Exporter `DIFX`. Die Exportfelder kommen aus der DS-Konfiguration: Rechnungsspalten `01`–`70` ohne `row_id` und `helperperiod`, alle 74 Kundenspalten in der Reihenfolge des Views. Die Kundenspalten benötigen keine numerischen Namenspräfixe. Die bestehenden Views und DS-Routen werden nicht geändert.
 
 ## Benutzung
 
