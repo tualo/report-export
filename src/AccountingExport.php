@@ -185,7 +185,7 @@ class AccountingExport
     {
         return $this->db->direct(
             'SELECT e.id, e.erstellt_am, e.periode, e.dateiname, e.zeilen, e.positionen
-             FROM export_datei e WHERE (e.erstellt_von = {user} OR (e.datensatz = {invoices} AND e.zeilen = 0))
+             FROM export_datei e WHERE (/*e.erstellt_von = {user} OR*/ (e.datensatz = {invoices} AND e.zeilen = 0))
              AND EXISTS (SELECT 1 FROM ds_access a JOIN view_session_groups g ON a.role = g.`group`
                  WHERE a.table_name = e.datensatz AND a.`read` = 1)
              ORDER BY e.id DESC',
@@ -197,7 +197,7 @@ class AccountingExport
     {
         $file = $this->db->singleRow(
             'SELECT e.dateiname, e.inhalt, e.datensatz, e.periode, e.positionen FROM export_datei e
-             WHERE e.id = {id} AND e.erstellt_von = {user} AND e.zeilen > 0
+             WHERE e.id = {id} /*AND e.erstellt_von = {user}*/ AND e.zeilen > 0
              AND EXISTS (SELECT 1 FROM ds_access a JOIN view_session_groups g ON a.role = g.`group`
                  WHERE a.table_name = e.datensatz AND a.`read` = 1)',
             ['id' => $id, 'user' => $user]
