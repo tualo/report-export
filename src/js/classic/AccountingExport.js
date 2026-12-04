@@ -79,6 +79,16 @@ Ext.define('Tualo.ReportExport.AccountingExport', {
                     const record = this.down('#history').getSelectionModel().getSelection()[0];
                     this.downloadHistory(record);
                 }
+            }, {
+                text: 'Kontenbericht (PDF)',
+                handler: () => {
+                    const record = this.down('#history').getSelectionModel().getSelection()[0];
+                    if (!record || Number(record.get('zeilen')) === 0 || Number(record.get('positionen')) === 0) {
+                        Ext.Msg.alert('Buchhaltungsexport', 'Bitte einen Rechnungsexport mit Datei auswählen.');
+                        return;
+                    }
+                    window.location.assign('./report-export/summary/' + encodeURIComponent(record.get('id')));
+                }
             }]
         }, {
             xtype: 'panel',

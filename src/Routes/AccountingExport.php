@@ -8,6 +8,7 @@ use Tualo\Office\Basic\Route;
 use Tualo\Office\Basic\RouteWrapper;
 use Tualo\Office\Basic\TualoApplication as App;
 use Tualo\Office\ReportExport\AccountingExport as Exporter;
+use Tualo\Office\ReportExport\ExportSummary;
 
 class AccountingExport extends RouteWrapper
 {
@@ -53,6 +54,17 @@ class AccountingExport extends RouteWrapper
                 header('Cache-Control: no-store');
                 App::contenttype('application/octet-stream');
                 App::body($file['inhalt']);
+                return null;
+            });
+        }, ['get'], true);
+
+        Route::add('/report-export/summary/(?P<id>[0-9]+)', static function (array $matches) {
+            self::respond(static function (Exporter $exporter, string $user) use ($matches): ?array {
+                $pdf = ExportSummary::pdf($exporter->summary($user, $matches['id']));
+                header('Content-Disposition: attachment; filename="Kontenbericht-' . $matches['id'] . '.pdf"');
+                header('Cache-Control: no-store');
+                App::contenttype('application/pdf');
+                App::body($pdf);
                 return null;
             });
         }, ['get'], true);

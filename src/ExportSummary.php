@@ -1,0 +1,73 @@
+<?php
+
+namespace Tualo\Office\ReportExport;
+
+use RuntimeException;
+use Tualo\Office\PUG\PUGRenderingHelper;
+use Tualo\Office\RemoteBrowser\RemotePDF;
+
+class ExportSummary
+{
+    public static function accounts(string $dif, int $positions): array
+    {
+        $accounts = [];
+        $count = 0;
+        foreach (explode("\n", rtrim($dif, "\n")) as $line) {
+            $fields = str_getcsv($line, ',', '"', '');
+            if ($fields[0] === 'RAD40') {
+                continue;
+            }
+            if ($fields[0] !== 'RAE40' || !isset($fields[11]) || !preg_match('/\A-?[0-9]+\z/', $fields[1])) {
+                throw new RuntimeException('Die DIFX-Datei enthält eine ungültige Positionszeile.');
+            }
+            $account = $fields[1];
+            // RAE40 fields 09 and 12 are the exported net amounts, not the repeated 10 and 13.
+            $accounts[$account][0] = ($accounts[$account][0] ?? 0) + self::cents($fields[8]);
+            $accounts[$account][19] = ($accounts[$account][19] ?? 0) + self::cents($fields[11]);
+            ++$count;
+        }
+        if ($count === 0 || $count !== $positions) {
+            throw new RuntimeException('Die Positionsanzahl der DIFX-Datei stimmt nicht mit dem Export überein.');
+        }
+        ksort($accounts, SORT_NUMERIC);
+        $rows = [];
+        foreach ($accounts as $account => $amounts) {
+            $rows[] = [
+                'account' => (string)$account,
+                'net0' => self::format($amounts[0]),
+                'net19' => self::format($amounts[19]),
+                'total' => self::format($amounts[0] + $amounts[19]),
+            ];
+        }
+        return $rows;
+    }
+
+    public static function html(array $data): string
+    {
+        return PUGRenderingHelper::getPug()->renderFile(__DIR__ . '/pug/export-summary.pug', $data);
+    }
+
+    public static function pdf(array $data): string
+    {
+        $pdf = RemotePDF::browsershot(null, 'report-export')
+            ->setHtml(self::html($data))
+            ->pdf();
+        if (!str_starts_with($pdf, '%PDF-')) {
+            throw new RuntimeException('Der Kontenbericht konnte nicht als PDF erzeugt werden.');
+        }
+        return $pdf;
+    }
+
+    private static function cents(string $value): int
+    {
+        if (!preg_match('/\A-?[0-9]{1,9}(?:\.([0-9]{2}))?\z/', $value)) {
+            throw new RuntimeException('Die DIFX-Datei enthält einen ungültigen Nettobetrag.');
+        }
+        return str_contains($value, '.') ? (int)str_replace('.', '', $value) : (int)$value * 100;
+    }
+
+    private static function format(int $cents): string
+    {
+        return number_format($cents / 100, 2, ',', '.');
+    }
+}

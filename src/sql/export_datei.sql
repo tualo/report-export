@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS export_datei (
     id INT NOT NULL AUTO_INCREMENT,
     datensatz VARCHAR(64) NOT NULL,
     erstellt_am DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    erstellt_von VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
+    erstellt_von VARCHAR(255) NOT NULL,
     periode CHAR(7) NULL,
     dateiname VARCHAR(255) NOT NULL,
     zeilen INT UNSIGNED NOT NULL,
@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS export_datei (
     inhalt LONGBLOB NOT NULL,
     PRIMARY KEY (id),
     KEY idx_export_datei_benutzer (erstellt_von, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+);
 
 ALTER TABLE blg_pos_rechnung
     ADD COLUMN IF NOT EXISTS export_datei INT NULL,

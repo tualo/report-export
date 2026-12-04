@@ -1,0 +1,33 @@
+doctype html
+html(lang="de")
+    head
+        meta(charset="utf-8")
+        title Kontenbericht zum Rechnungsexport
+        style.
+            body { font: 11pt sans-serif; margin: 10mm; color: #222; }
+            h1 { font-size: 19pt; }
+            table { border-collapse: collapse; width: 100%; }
+            th, td { padding: 6px 8px; border-bottom: 1px solid #bbb; text-align: right; }
+            th:first-child, td:first-child { text-align: left; }
+            thead { display: table-header-group; background: #eee; }
+            tr { break-inside: avoid; }
+    body
+        h1 Kontenbericht zum Rechnungsexport
+        p Exportdatei: #{filename}
+        p Buchungszeitraum: #{period}
+        if periodFromAssignments
+            p Zeitraum laut Buchungsperioden der zugeordneten Belege.
+        table
+            thead
+                tr
+                    th Konto
+                    th Netto 0 % (EUR)
+                    th Netto 19 % (EUR)
+                    th Summe netto (EUR)
+            tbody
+                each row in accounts
+                    tr
+                        td= row.account
+                        td= row.net0
+                        td= row.net19
+                        td= row.total

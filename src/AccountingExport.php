@@ -196,7 +196,7 @@ class AccountingExport
     public function download(string $user, string $id): array
     {
         $file = $this->db->singleRow(
-            'SELECT e.dateiname, e.inhalt FROM export_datei e
+            'SELECT e.dateiname, e.inhalt, e.datensatz, e.periode, e.positionen FROM export_datei e
              WHERE e.id = {id} AND e.erstellt_von = {user} AND e.zeilen > 0
              AND EXISTS (SELECT 1 FROM ds_access a JOIN view_session_groups g ON a.role = g.`group`
                  WHERE a.table_name = e.datensatz AND a.`read` = 1)',
@@ -206,6 +206,35 @@ class AccountingExport
             throw new InvalidArgumentException('Die Exportdatei ist nicht verfügbar.');
         }
         return $file;
+    }
+
+    public function summary(string $user, string $id): array
+    {
+        $file = $this->download($user, $id);
+        if ($file['datensatz'] !== self::INVOICES) {
+            throw new InvalidArgumentException('Ein Kontenbericht ist nur für Rechnungsexporte verfügbar.');
+        }
+        $period = $file['periode'];
+        $from = $to = $period;
+        if ($period === null) {
+            $range = $this->db->singleRow(
+                'SELECT LEFT(MIN(h.buchungsdatum), 7) von, LEFT(MAX(h.buchungsdatum), 7) bis,
+                        COUNT(h.buchungsdatum) positionen
+                 FROM blg_pos_rechnung p JOIN blg_hdr_rechnung h ON h.id = p.beleg
+                 WHERE p.export_datei = {id}',
+                ['id' => $id]
+            );
+            if ($range && (int)$range['positionen'] === (int)$file['positionen']) {
+                $from = $range['von'];
+                $to = $range['bis'];
+            }
+        }
+        return [
+            'filename' => $file['dateiname'],
+            'period' => $from === null ? 'Nicht vollständig ermittelbar' : ($from === $to ? $from : "$from bis $to"),
+            'periodFromAssignments' => $period === null && $from !== null,
+            'accounts' => ExportSummary::accounts($file['inhalt'], (int)$file['positionen']),
+        ];
     }
 
     private static function positionKey(array $position): string

@@ -7,6 +7,7 @@ use Tualo\Office\ReportExport\LegacyExport;
 
 require $argv[1] ?? __DIR__ . '/../vendor/autoload.php';
 require_once __DIR__ . '/../src/AccountingExport.php';
+require_once __DIR__ . '/../src/ExportSummary.php';
 require_once __DIR__ . '/../src/LegacyExport.php';
 
 function expect(bool $condition, string $message): void
@@ -90,6 +91,10 @@ try {
         ('RAE40','300',NULL,'120000000000020','2026-02'),
         ('RAE40','400',NULL,'121000000000030','2026-01')");
     $sql->query("INSERT INTO `$customers` (`01_kunde`,`02_kunde`) VALUES ('1001','Müller')");
+    $sql->query("UPDATE `$invoices` SET `03`=' ', `04`='01', `05`='001', `06`='0', `07`='0', `08`='',
+        `09`=IF(`02`='100','0.30','0'), `10`=`09`, `11`='009',
+        `12`=IF(`02`='200','-12.40','0'), `13`=`12`
+        WHERE `01`='RAE40'");
 
     $exporter = new Exporter($db);
     rejected(fn () => Exporter::period('2026-13'), 'Buchungsperiode');
@@ -101,7 +106,22 @@ try {
 
     $id = $exporter->invoices('bookkeeper', ['11'], '2026-01');
     $file = $exporter->download('bookkeeper', (string)$id);
-    expect($file['inhalt'] === "\"RAD40\",\"0\",\"12\"\n\"RAE40\",\"100\"\n\"RAE40\",\"200\"\n", 'DIFX contains exactly the selected invoice');
+    expect($file['inhalt'] === "\"RAD40\",\"0\",\"12\"\n"
+        . "\"RAE40\",\"100\",\" \",\"01\",\"001\",\"0\",\"0\",\"\",\"0.30\",\"0.30\",\"009\",\"0\",\"0\"\n"
+        . "\"RAE40\",\"200\",\" \",\"01\",\"001\",\"0\",\"0\",\"\",\"0\",\"0\",\"009\",\"-12.40\",\"-12.40\"\n",
+        'DIFX contains exactly the selected invoice');
+    $summary = $exporter->summary('bookkeeper', (string)$id);
+    expect($summary['period'] === '2026-01' && !$summary['periodFromAssignments'], 'Summary uses the archived filter period');
+    expect($summary['accounts'] === [
+        ['account' => '100', 'net0' => '0,30', 'net19' => '0,00', 'total' => '0,30'],
+        ['account' => '200', 'net0' => '0,00', 'net19' => '-12,40', 'total' => '-12,40'],
+    ], 'Summary reads each exported net amount exactly once');
+    $sql->query("UPDATE `$invoices` SET `09`='99.99' WHERE `01`='RAE40'");
+    $sql->query('UPDATE export_datei SET periode=NULL WHERE id=' . $id);
+    $range = $exporter->summary('bookkeeper', (string)$id);
+    expect($range['period'] === '2026-01' && $range['periodFromAssignments'] && $range['accounts'] === $summary['accounts'],
+        'Summary derives an unfiltered period without using current View amounts');
+    rejected(fn () => $exporter->summary('someone-else', (string)$id), 'nicht verfügbar');
     expect(array_column($exporter->positions('2026-01', 0)['rows'], 'id') === ['30'], 'Exported invoice disappears from the filtered list');
     rejected(fn () => $exporter->invoices('bookkeeper', ['10'], null), 'bereits exportiert');
     $sql->query("CREATE TRIGGER reject_assignment BEFORE UPDATE ON blg_pos_rechnung
@@ -117,6 +137,7 @@ try {
     expect(array_column($exporter->positions('2026-02', 0)['rows'], 'id') === ['20'], 'Invoice remains visible after a failed export');
     rejected(fn () => $exporter->download('someone-else', (string)$id), 'nicht verfügbar');
     $customerId = $exporter->customers('bookkeeper');
+    rejected(fn () => $exporter->summary('bookkeeper', (string)$customerId), 'nur für Rechnungsexporte');
     expect($exporter->download('bookkeeper', (string)$customerId)['inhalt'] === "\"1001\",\"M\xFCller\"\n", 'Archived DIFX bytes');
     $history = $exporter->history('bookkeeper');
     expect(count($history) === 2 && (int)$history[0]['positionen'] === 0 && (int)$history[1]['positionen'] === 2, 'Archive metadata');
