@@ -3,7 +3,7 @@
   "description": "Buchhaltungsexport für Tualo Office",
   "type": "library",
   "license": "MIT",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "require": {
     "php": ">=8.2",
     "ext-mbstring": "*",

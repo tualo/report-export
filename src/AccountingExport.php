@@ -181,26 +181,25 @@ class AccountingExport
         return $this->archive(self::CUSTOMERS, $user, null, $rows, 0);
     }
 
-    public function history(string $user): array
+    public function history(): array
     {
         return $this->db->direct(
             'SELECT e.id, e.erstellt_am, e.periode, e.dateiname, e.zeilen, e.positionen
-             FROM export_datei e WHERE (/*e.erstellt_von = {user} OR*/ (e.datensatz = {invoices} AND e.zeilen = 0))
-             AND EXISTS (SELECT 1 FROM ds_access a JOIN view_session_groups g ON a.role = g.`group`
+             FROM export_datei e
+             WHERE EXISTS (SELECT 1 FROM ds_access a JOIN view_session_groups g ON a.role = g.`group`
                  WHERE a.table_name = e.datensatz AND a.`read` = 1)
-             ORDER BY e.id DESC',
-            ['user' => $user, 'invoices' => self::INVOICES]
+             ORDER BY e.id DESC'
         );
     }
 
-    public function download(string $user, string $id): array
+    public function download(string $id): array
     {
         $file = $this->db->singleRow(
             'SELECT e.dateiname, e.inhalt, e.datensatz, e.periode, e.positionen FROM export_datei e
-             WHERE e.id = {id} /*AND e.erstellt_von = {user}*/ AND e.zeilen > 0
+             WHERE e.id = {id} AND e.zeilen > 0
              AND EXISTS (SELECT 1 FROM ds_access a JOIN view_session_groups g ON a.role = g.`group`
                  WHERE a.table_name = e.datensatz AND a.`read` = 1)',
-            ['id' => $id, 'user' => $user]
+            ['id' => $id]
         );
         if (!$file) {
             throw new InvalidArgumentException('Die Exportdatei ist nicht verfügbar.');
@@ -208,9 +207,9 @@ class AccountingExport
         return $file;
     }
 
-    public function summary(string $user, string $id): array
+    public function summary(string $id): array
     {
-        $file = $this->download($user, $id);
+        $file = $this->download($id);
         if ($file['datensatz'] !== self::INVOICES) {
             throw new InvalidArgumentException('Ein Kontenbericht ist nur für Rechnungsexporte verfügbar.');
         }

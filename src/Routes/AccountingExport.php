@@ -39,16 +39,16 @@ class AccountingExport extends RouteWrapper
         }, ['post'], true);
 
         Route::add('/report-export/history', static function () {
-            self::respond(static fn (Exporter $exporter, string $user) => [
-                'rows' => $exporter->history($user),
+            self::respond(static fn (Exporter $exporter) => [
+                'rows' => $exporter->history(),
                 'invoices' => $exporter->canRead(Exporter::INVOICES),
                 'customers' => $exporter->canRead(Exporter::CUSTOMERS),
             ]);
         }, ['get'], true);
 
         Route::add('/report-export/download/(?P<id>[0-9]+)', static function (array $matches) {
-            self::respond(static function (Exporter $exporter, string $user) use ($matches): ?array {
-                $file = $exporter->download($user, $matches['id']);
+            self::respond(static function (Exporter $exporter) use ($matches): ?array {
+                $file = $exporter->download($matches['id']);
                 $name = \Tualo\Office\DS\Routes\Export::filesystemName($file['dateiname']);
                 header('Content-Disposition: attachment; filename="' . $name . '"');
                 header('Cache-Control: no-store');
@@ -59,8 +59,8 @@ class AccountingExport extends RouteWrapper
         }, ['get'], true);
 
         Route::add('/report-export/summary/(?P<id>[0-9]+)', static function (array $matches) {
-            self::respond(static function (Exporter $exporter, string $user) use ($matches): ?array {
-                $pdf = ExportSummary::pdf($exporter->summary($user, $matches['id']));
+            self::respond(static function (Exporter $exporter) use ($matches): ?array {
+                $pdf = ExportSummary::pdf($exporter->summary($matches['id']));
                 header('Content-Disposition: attachment; filename="Kontenbericht-' . $matches['id'] . '.pdf"');
                 header('Cache-Control: no-store');
                 App::contenttype('application/pdf');

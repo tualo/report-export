@@ -102,15 +102,15 @@ try {
     expect(array_column($exporter->positions('2026-01', 0)['rows'], 'id') === ['10', '11', '30'], 'Period filter');
     rejected(fn () => $exporter->invoices('bookkeeper', ['10', '20'], '2026-01'), 'außerhalb');
     rejected(fn () => $exporter->invoices('bookkeeper', ['30'], '2026-01'), 'nicht alle Zeilen');
-    expect($exporter->history('bookkeeper') === [], 'Rejected export must not leave a file');
+    expect($exporter->history() === [], 'Rejected export must not leave a file');
 
     $id = $exporter->invoices('bookkeeper', ['11'], '2026-01');
-    $file = $exporter->download('bookkeeper', (string)$id);
+    $file = $exporter->download((string)$id);
     expect($file['inhalt'] === "\"RAD40\",\"0\",\"12\"\n"
         . "\"RAE40\",\"100\",\" \",\"01\",\"001\",\"0\",\"0\",\"\",\"0.30\",\"0.30\",\"009\",\"0\",\"0\"\n"
         . "\"RAE40\",\"200\",\" \",\"01\",\"001\",\"0\",\"0\",\"\",\"0\",\"0\",\"009\",\"-12.40\",\"-12.40\"\n",
         'DIFX contains exactly the selected invoice');
-    $summary = $exporter->summary('bookkeeper', (string)$id);
+    $summary = $exporter->summary((string)$id);
     expect($summary['period'] === '2026-01' && !$summary['periodFromAssignments'], 'Summary uses the archived filter period');
     expect($summary['accounts'] === [
         ['account' => '100', 'net0' => '0,30', 'net19' => '0,00', 'total' => '0,30'],
@@ -118,10 +118,9 @@ try {
     ], 'Summary reads each exported net amount exactly once');
     $sql->query("UPDATE `$invoices` SET `09`='99.99' WHERE `01`='RAE40'");
     $sql->query('UPDATE export_datei SET periode=NULL WHERE id=' . $id);
-    $range = $exporter->summary('bookkeeper', (string)$id);
+    $range = $exporter->summary((string)$id);
     expect($range['period'] === '2026-01' && $range['periodFromAssignments'] && $range['accounts'] === $summary['accounts'],
         'Summary derives an unfiltered period without using current View amounts');
-    rejected(fn () => $exporter->summary('someone-else', (string)$id), 'nicht verfügbar');
     expect(array_column($exporter->positions('2026-01', 0)['rows'], 'id') === ['30'], 'Exported invoice disappears from the filtered list');
     rejected(fn () => $exporter->invoices('bookkeeper', ['10'], null), 'bereits exportiert');
     $sql->query("CREATE TRIGGER reject_assignment BEFORE UPDATE ON blg_pos_rechnung
@@ -133,13 +132,13 @@ try {
         expect(str_contains($exception->getMessage(), 'Test: assignment failed'), $exception->getMessage());
     }
     $sql->query('DROP TRIGGER reject_assignment');
-    expect(count($exporter->history('bookkeeper')) === 1, 'Assignment failure must roll back the archived file');
+    expect(count($exporter->history()) === 1, 'Assignment failure must roll back the archived file');
     expect(array_column($exporter->positions('2026-02', 0)['rows'], 'id') === ['20'], 'Invoice remains visible after a failed export');
-    rejected(fn () => $exporter->download('someone-else', (string)$id), 'nicht verfügbar');
-    $customerId = $exporter->customers('bookkeeper');
-    rejected(fn () => $exporter->summary('bookkeeper', (string)$customerId), 'nur für Rechnungsexporte');
-    expect($exporter->download('bookkeeper', (string)$customerId)['inhalt'] === "\"1001\",\"M\xFCller\"\n", 'Archived DIFX bytes');
-    $history = $exporter->history('bookkeeper');
+    $customerId = $exporter->customers('other-bookkeeper');
+    rejected(fn () => $exporter->summary((string)$customerId), 'nur für Rechnungsexporte');
+    expect($exporter->download((string)$customerId)['inhalt'] === "\"1001\",\"M\xFCller\"\n", 'Archived DIFX bytes');
+    $history = $exporter->history();
+    expect(array_map('intval', array_column($history, 'id')) === [$customerId, $id], 'History includes exports by different users');
     expect(count($history) === 2 && (int)$history[0]['positionen'] === 0 && (int)$history[1]['positionen'] === 2, 'Archive metadata');
 
     $sql->query("INSERT INTO blg_hdr_rechnung VALUES (122,'2026-01-31'),(123,'2025-12-01'),(124,NULL)");
@@ -149,7 +148,7 @@ try {
     expect(array_column($exporter->positions('2026-01', 0)['rows'], 'id') === ['30'], 'A partially marked invoice is not offered for export');
     $expected = ['belege' => 3, 'positionen' => 4];
     expect(LegacyExport::mark($db, '2026-01', false) === $expected, 'Legacy preview includes the cutoff day and skips partial exports');
-    expect(count($exporter->history('bookkeeper')) === 2, 'Legacy preview does not create an archive entry');
+    expect(count($exporter->history()) === 2, 'Legacy preview does not create an archive entry');
     $sql->query("CREATE TRIGGER reject_legacy_assignment BEFORE UPDATE ON blg_pos_rechnung
         FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test: legacy assignment failed'");
     try {
@@ -159,15 +158,15 @@ try {
         expect(str_contains($exception->getMessage(), 'Test: legacy assignment failed'), $exception->getMessage());
     }
     $sql->query('DROP TRIGGER reject_legacy_assignment');
-    expect($exporter->history('other-bookkeeper') === [], 'Failed legacy assignment rolls back its marker');
+    expect(count($exporter->history()) === 2, 'Failed legacy assignment rolls back its marker');
     expect(LegacyExport::mark($db, '2026-01', true) === $expected, 'Legacy mark matches the preview');
-    $legacy = $exporter->history('other-bookkeeper');
-    expect(count($legacy) === 1 && (int)$legacy[0]['zeilen'] === 0 && (int)$legacy[0]['positionen'] === 4, 'Shared legacy marker without a file');
+    $legacy = $exporter->history();
+    expect(count($legacy) === 3 && (int)$legacy[0]['zeilen'] === 0 && (int)$legacy[0]['positionen'] === 4, 'Shared legacy marker without a file');
     $assigned = $sql->query('SELECT id FROM blg_pos_rechnung WHERE export_datei = ' . (int)$legacy[0]['id'] . ' ORDER BY id');
     expect(array_map('intval', array_column($assigned->fetch_all(), 0)) === [30, 40, 41, 50], 'Legacy mark only affects the selected complete invoices');
     expect(LegacyExport::mark($db, '2026-01', true) === ['belege' => 0, 'positionen' => 0], 'Legacy mark is idempotent');
-    expect(count($exporter->history('other-bookkeeper')) === 1, 'No extra marker on a repeated run');
-    rejected(fn () => $exporter->download('CLI', (string)$legacy[0]['id']), 'nicht verfügbar');
+    expect(count($exporter->history()) === 3, 'No extra marker on a repeated run');
+    rejected(fn () => $exporter->download((string)$legacy[0]['id']), 'nicht verfügbar');
     expect($exporter->positions('2026-01', 0) === ['rows' => [], 'more' => false], 'Legacy-marked rows also disappear');
 
     $sql->query("INSERT INTO blg_hdr_rechnung VALUES (400,'2026-03-01'),(401,'2026-03-01')");
@@ -181,8 +180,9 @@ try {
     $page = $exporter->positions('2026-03', 100);
     expect(!$page['more'] && array_column($page['rows'], 'id') === ['1206'], 'Offset and next-page state count only open positions');
     $sql->query("DELETE FROM ds_access WHERE table_name='$invoices'");
-    rejected(fn () => $exporter->download('bookkeeper', (string)$id), 'nicht verfügbar');
-    expect(count($exporter->history('bookkeeper')) === 1, 'History respects revoked DS permissions');
+    rejected(fn () => $exporter->download((string)$id), 'nicht verfügbar');
+    rejected(fn () => $exporter->summary((string)$id), 'nicht verfügbar');
+    expect(array_map('intval', array_column($exporter->history(), 'id')) === [$customerId], 'History respects revoked DS permissions');
     echo "Buchhaltungsexport: Integrationstest bestanden.\n";
 } finally {
     $admin->query('DROP DATABASE `' . $schema . '`');
